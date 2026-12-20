@@ -11,6 +11,8 @@
 #include "date.h"
 
 #include <thread>
+#include <mutex>
+#include <condition_variable>
 #include <chrono>
 #include <sstream>
 #include <ctime>
@@ -43,6 +45,9 @@ public:
 		if (!_isOpen)
 		{
 			_queue.clear();
+			// Set here and not by the worker: a close() that came before the worker got to run
+			// would have its false overwritten, and join() would wait forever.
+			setRunning(true);
 			_thread = std::thread(&Client::Impl::handleConnection, this);
 			_isOpen = true;
 		}
@@ -52,7 +57,7 @@ public:
 	{
 		if (_isOpen)
 		{
-			_isRunning = false;
+			setRunning(false);
 			_queue.reenqueue(std::make_shared<CmdQuit>()); // add at top
 			_thread.join();
 			_isOpen = false;
@@ -67,13 +72,34 @@ public:
 	}
 
 private:
+	void setRunning(bool isRunning)
+	{
+		{
+			std::lock_guard<std::mutex> lock(_runningMutex);
+			_isRunning = isRunning;
+		}
+		_runningChanged.notify_all();
+	}
+
+	bool isRunning()
+	{
+		std::lock_guard<std::mutex> lock(_runningMutex);
+		return _isRunning;
+	}
+
+	// Waits before the next connection attempt, or until close() is called. The flag is checked
+	// with the mutex held, so a close() right before the wait starts is not missed.
+	void waitReconnect()
+	{
+		std::unique_lock<std::mutex> lock(_runningMutex);
+		_runningChanged.wait_for(lock, std::chrono::seconds(5), [this]() { return !_isRunning; });
+	}
+
 	void handleConnection()
 	{
-		_isRunning = true;
-
 		sockpp::socket_initializer sockInit;
 		bool cont = true;
-		while (cont && _isRunning)
+		while (cont && isRunning())
 		{
 			cont = true;
 			try
@@ -84,8 +110,8 @@ private:
 			{
 				// ignore
 			}
-			if (cont && _isRunning)
-				std::this_thread::sleep_for(std::chrono::seconds(5));
+			if (cont)
+				waitReconnect();
 		}
 	}
 
@@ -170,7 +196,10 @@ private:
 
 	std::string _appName, _address;
 	uint16_t _port;
-	bool _isOpen, _isRunning;
+	bool _isOpen; // only used by the caller's thread
+	bool _isRunning; // guarded by _runningMutex
+	std::mutex _runningMutex;
+	std::condition_variable _runningChanged;
 	SafeQueue<std::shared_ptr<Cmd> > _queue;
 	std::thread _thread;
 };
