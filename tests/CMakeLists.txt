@@ -4,6 +4,7 @@ include(Catch)
 
 add_executable(ecapplogcpp_tests
   test_chrono.cpp
+  test_client.cpp
 )
 add_test(NAME UnitTests COMMAND ecapplogcpp_tests)
 
@@ -17,6 +18,7 @@ target_link_libraries(ecapplogcpp_tests
     ${ECAPPLOGCPP_LIB}
   PRIVATE 
     Catch2::Catch2WithMain    
+    sockpp-static
 )
     
 catch_discover_tests(ecapplogcpp_tests)
