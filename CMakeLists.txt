@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.12.0)
+cmake_minimum_required(VERSION 3.14)
 
 project(ecapplogcpp LANGUAGES CXX VERSION "1.0.0")
 
@@ -183,7 +183,7 @@ endif()
 
 if(ECAPPLOGCPP_INSTALL)
 	install(DIRECTORY include/ecapplogcpp
-		DESTINATION include/ecapplogcpp
+		DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 		FILES_MATCHING PATTERN "*.h*")
 endif()
 

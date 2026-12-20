@@ -1,4 +1,4 @@
-# ECAppLog-go
+# ECAppLog-cpp
 
 C++ client for the [ECAppLog](https://github.com/RangelReale/ecapplog) logging GUI.
 
