@@ -39,6 +39,12 @@ int main()
 }
 ```
 
+## Installing
+
+The install rules are only on by default when this is the top-level project, so adding it with
+`FetchContent` or `add_subdirectory` puts nothing in the parent project's install. To install it from
+there too, set `ECAPPLOGCPP_INSTALL` to `ON` in the cache (`-DECAPPLOGCPP_INSTALL=ON`).
+
 ## Author
 
 Rangel Reale (rangelreale@gmail.com)

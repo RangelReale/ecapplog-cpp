@@ -21,6 +21,14 @@ option(ECAPPLOGCPP_BUILD_SHARED "Build shared library" OFF)
 option(ECAPPLOGCPP_BUILD_SAMPLES "Build samples" OFF)
 option(ECAPPLOGCPP_BUILD_TESTS "Build tests" OFF)
 
+# PROJECT_IS_TOP_LEVEL only exists from CMake 3.21.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	set(ECAPPLOGCPP_TOP_LEVEL ON)
+else()
+	set(ECAPPLOGCPP_TOP_LEVEL OFF)
+endif()
+option(ECAPPLOGCPP_INSTALL "Generate the install rules" ${ECAPPLOGCPP_TOP_LEVEL})
+
 # --- Common Library Sources, etc ---
 
 if(ECAPPLOGCPP_BUILD_TESTS)
@@ -48,7 +56,14 @@ FetchContent_Declare(
 set(SOCKPP_BUILD_STATIC ON CACHE INTERNAL "Build static")
 set(SOCKPP_BUILD_SHARED OFF CACHE INTERNAL "Don't build shared")
 set(CATCH_BUILD_STATIC_LIBRARY ON CACHE INTERNAL "Build catch2 static")
-FetchContent_MakeAvailable(sockpp)
+# sockpp has no option to turn its install rules off, but those of an
+# EXCLUDE_FROM_ALL directory are left out of the parent's install. They are kept
+# along with ours, because our static library needs sockpp's to link.
+if(ECAPPLOGCPP_INSTALL)
+	add_subdirectory(cmake/sockpp)
+else()
+	add_subdirectory(cmake/sockpp EXCLUDE_FROM_ALL)
+endif()
 FetchContent_MakeAvailable(json)
 if (ECAPPLOGCPP_BUILD_TESTS AND CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME AND BUILD_TESTING)
 	FetchContent_MakeAvailable(Catch2)
@@ -119,10 +134,12 @@ if(ECAPPLOGCPP_BUILD_SHARED)
 		VERSION ${PROJECT_VERSION}
 		SOVERSION ${PROJECT_VERSION_MAJOR})
 
-	install(TARGETS ${ECAPPLOGCPP}
-		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-		RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+	if(ECAPPLOGCPP_INSTALL)
+		install(TARGETS ${ECAPPLOGCPP}
+			ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+			LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+			RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+	endif()
 
 endif()
 
@@ -151,9 +168,11 @@ if(ECAPPLOGCPP_BUILD_STATIC)
 		cxx_std_17
 	 )
 
-	install(TARGETS ${ECAPPLOGCPP_STATIC}
-		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+	if(ECAPPLOGCPP_INSTALL)
+		install(TARGETS ${ECAPPLOGCPP_STATIC}
+			ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+			LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+	endif()
 
 	# Let the archive use the same name as the shared library
 	if(UNIX)
@@ -163,9 +182,11 @@ endif()
 
 # --- Install the library ---
 
-install(DIRECTORY include/ecapplogcpp
-	DESTINATION include/ecapplogcpp
-	FILES_MATCHING PATTERN "*.h*")
+if(ECAPPLOGCPP_INSTALL)
+	install(DIRECTORY include/ecapplogcpp
+		DESTINATION include/ecapplogcpp
+		FILES_MATCHING PATTERN "*.h*")
+endif()
 
 # --- Default library for examples and unit tests ---
 
