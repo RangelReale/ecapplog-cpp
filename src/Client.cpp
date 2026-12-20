@@ -6,7 +6,8 @@
 #include "SafeQueue.h"
 #include "Cmd.h"
 
-#include "sockpp/tcp_connector.h"
+#include "sockpp/inet_address.h"
+#include "sockpp/stream_socket.h"
 
 #include "date.h"
 
@@ -135,20 +136,7 @@ private:
 
 	bool handleConnectionLoop()
 	{
-		// Not given the address here: that constructor already connects, and the connect()
-		// below would then drop that connection and open a second one.
-		sockpp::tcp_connector conn;
-		if (!conn.connect({ _address, _port })) {
-			std::stringstream err;
-			err << "Error connecting to server at "
-				<< sockpp::inet_address(_address, _port)
-				<< "\n\t" << conn.last_error_str();
-			throw ConnectionError(err.str());
-		}
-		conn.read_timeout(std::chrono::seconds(5));
-		// A blocking write to a server that stopped reading would not notice close().
-		if (!conn.set_non_blocking())
-			throw ConnectionError("Error setting the socket to non-blocking: " + conn.last_error_str());
+		auto conn = connect();
 		handleBanner(conn);
 
 		std::shared_ptr<Cmd> cmd;
@@ -168,20 +156,58 @@ private:
 		return false;
 	}
 
-	void handleBanner(sockpp::tcp_connector& conn)
+	// The socket is non-blocking, because a blocking call would not notice close(): connecting
+	// to a server that never answers takes minutes to fail, and writing to one that stopped
+	// reading never ends.
+	sockpp::stream_socket connect()
+	{
+		sockpp::inet_address address(_address, _port);
+		auto conn = sockpp::stream_socket::create(address.family());
+		if (!conn)
+			throw ConnectionError("Error creating the socket: " + conn.last_error_str());
+		if (!conn.set_non_blocking())
+			throw ConnectionError("Error setting the socket to non-blocking: " + conn.last_error_str());
+
+		int error = 0;
+		if (::connect(conn.handle(), address.sockaddr_ptr(), address.size()) != 0)
+		{
+			error = lastSocketError();
+			if (isConnecting(error))
+			{
+				while (!waitWritable(conn))
+				{
+					// With entries to send, it is worth waiting until the time limit of close().
+					if (closeTimedOut() || (!isRunning() && _queue.empty()))
+						throw ConnectionError("Closed while connecting.");
+				}
+				if (!conn.get_option(SOL_SOCKET, SO_ERROR, &error))
+					error = conn.last_error();
+			}
+		}
+		if (error != 0)
+		{
+			std::stringstream err;
+			err << "Error connecting to server at " << address
+				<< "\n\t" << sockpp::socket::error_str(error);
+			throw ConnectionError(err.str());
+		}
+		return conn;
+	}
+
+	void handleBanner(sockpp::stream_socket& conn)
 	{
 		std::string data("ECAPPLOG ");
 		data.append(_appName);
 		writeCmd(conn, Command::Command_Banner, data);
 	}
 
-	void handleCmd(sockpp::tcp_connector& conn, std::shared_ptr<Cmd> cmd)
+	void handleCmd(sockpp::stream_socket& conn, std::shared_ptr<Cmd> cmd)
 	{
 		std::string data = cmd->marshalJSON();
 		writeCmd(conn, cmd->getCommand(), data);
 	}
 
-	void writeCmd(sockpp::tcp_connector& conn, Command command, const std::string &data)
+	void writeCmd(sockpp::stream_socket& conn, Command command, const std::string &data)
 	{
 		// write command
 		uint8_t ccmd = static_cast<uint8_t>(command);
@@ -195,7 +221,7 @@ private:
 		connWrite(conn, data.data(), data.size());
 	}
 
-	void connWrite(sockpp::tcp_connector& conn, const void* buf, size_t n)
+	void connWrite(sockpp::stream_socket& conn, const void* buf, size_t n)
 	{
 		const char* data = static_cast<const char*>(buf);
 		while (n > 0)
@@ -206,6 +232,8 @@ private:
 				n -= static_cast<size_t>(written);
 			}
 			else if (wouldBlock(conn.last_error())) {
+				if (closeTimedOut())
+					throw ConnectionError("Timed out sending the queued entries.");
 				waitWritable(conn);
 			}
 			else if (conn.last_error() == EPIPE) {
@@ -221,6 +249,24 @@ private:
 		}
 	}
 
+	static int lastSocketError()
+	{
+#if defined(_WIN32)
+		return ::WSAGetLastError();
+#else
+		return errno;
+#endif
+	}
+
+	static bool isConnecting(int error)
+	{
+#if defined(_WIN32)
+		return error == WSAEWOULDBLOCK;
+#else
+		return error == EINPROGRESS;
+#endif
+	}
+
 	static bool wouldBlock(int error)
 	{
 #if defined(_WIN32)
@@ -230,24 +276,28 @@ private:
 #endif
 	}
 
-	// Waits for room to write. Wakes up now and then to check whether close() ran out of time.
-	// A broken connection also ends the wait, and the next write reports it.
-	void waitWritable(sockpp::tcp_connector& conn)
+	// Waits until the socket is connected or has room to write, but only for a moment, so that
+	// the caller can check for close(). Returns false if neither happened. An error also ends the
+	// wait, and the caller finds it on the socket.
+	static bool waitWritable(const sockpp::stream_socket& conn)
 	{
-		if (closeTimedOut())
-			throw ConnectionError("Timed out sending the queued entries.");
-
 		const int intervalMs = 100;
 #if defined(_WIN32)
-		WSAPOLLFD fd = {};
-		fd.fd = conn.handle();
-		fd.events = POLLOUT;
-		::WSAPoll(&fd, 1, intervalMs);
+		// Not WSAPoll: before Windows 10 2004 it does not report a connection that failed.
+		fd_set writable, failed;
+		FD_ZERO(&writable);
+		FD_ZERO(&failed);
+		FD_SET(conn.handle(), &writable);
+		FD_SET(conn.handle(), &failed);
+		timeval timeout = {};
+		timeout.tv_usec = intervalMs * 1000;
+		return ::select(0, nullptr, &writable, &failed, &timeout) > 0;
 #else
+		// Not select: it cannot take a descriptor above FD_SETSIZE.
 		pollfd fd = {};
 		fd.fd = conn.handle();
 		fd.events = POLLOUT;
-		::poll(&fd, 1, intervalMs);
+		return ::poll(&fd, 1, intervalMs) > 0;
 #endif
 	}
 

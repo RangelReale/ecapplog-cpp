@@ -77,6 +77,32 @@ TEST_CASE("close does not wait out the reconnect delay", "[Client]") {
 	REQUIRE( std::chrono::duration<double>(*elapsed).count() < 2.5 );
 }
 
+TEST_CASE("close does not wait for a server that never answers", "[Client]") {
+	// Reserved for documentation, so nothing answers there. A network that rejects it at
+	// once makes this pass without testing anything.
+	const char* const SILENT_ADDRESS = "192.0.2.1";
+	auto elapsed = std::make_shared<std::chrono::steady_clock::duration>();
+
+	REQUIRE( finishesWithin(std::chrono::seconds(20), [elapsed, SILENT_ADDRESS]() {
+		Client client("TEST", SILENT_ADDRESS, 13991);
+		client.open();
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+		auto start = std::chrono::steady_clock::now();
+		client.close();
+		*elapsed = std::chrono::steady_clock::now() - start;
+	}) );
+	REQUIRE( std::chrono::duration<double>(*elapsed).count() < 2.5 );
+
+	// With something to send it keeps trying, up to the limit of 5 seconds.
+	REQUIRE( finishesWithin(std::chrono::seconds(20), [SILENT_ADDRESS]() {
+		Client client("TEST", SILENT_ADDRESS, 13991);
+		client.open();
+		client.logNow("INFORMATION", "CATEGORY", "never delivered");
+		client.close();
+	}) );
+}
+
 TEST_CASE("close right after open returns", "[Client]") {
 	REQUIRE( finishesWithin(std::chrono::seconds(30), []() {
 		Client client("TEST", UNREACHABLE_ADDRESS, UNREACHABLE_PORT);
