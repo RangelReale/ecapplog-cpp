@@ -1,0 +1,67 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "ECAPPLOGCPP_BUILD_TESTS": "ON",
+        "ECAPPLOGCPP_BUILD_SAMPLES": "ON"
+      }
+    },
+    {
+      "name": "ninja",
+      "hidden": true,
+      "inherits": "base",
+      "generator": "Ninja",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "windows",
+      "displayName": "Windows (Visual Studio 2022)",
+      "inherits": "base",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "windows-ninja",
+      "displayName": "Windows (Ninja, from a Visual Studio command prompt; CI)",
+      "inherits": "ninja",
+      "cacheVariables": { "CMAKE_CXX_COMPILER": "cl", "CMAKE_C_COMPILER": "cl" },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "macos",
+      "displayName": "macOS",
+      "inherits": "ninja",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    {
+      "name": "linux",
+      "displayName": "Linux",
+      "inherits": "ninja",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "windows", "configurePreset": "windows", "configuration": "Release", "jobs": 4 },
+    { "name": "windows-ninja", "configurePreset": "windows-ninja", "jobs": 4 },
+    { "name": "macos", "configurePreset": "macos", "jobs": 4 },
+    { "name": "linux", "configurePreset": "linux", "jobs": 4 }
+  ],
+  "testPresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "timeout": 120 }
+    },
+    { "name": "windows", "inherits": "base", "configurePreset": "windows", "configuration": "Release" },
+    { "name": "windows-ninja", "inherits": "base", "configurePreset": "windows-ninja" },
+    { "name": "macos", "inherits": "base", "configurePreset": "macos" },
+    { "name": "linux", "inherits": "base", "configurePreset": "linux" }
+  ]
+}

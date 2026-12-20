@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.14)
 
-project(ecapplogcpp LANGUAGES CXX VERSION "1.0.0")
+project(ecapplogcpp VERSION 1.0.0 LANGUAGES CXX)
 
 SET (EXECUTABLE_OUTPUT_PATH ${PROJECT_BINARY_DIR}/bin)
 SET (LIBRARY_OUTPUT_PATH ${PROJECT_BINARY_DIR}/bin)
