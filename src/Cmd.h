@@ -13,8 +13,7 @@ namespace ecapplogcpp
 enum class Command : uint8_t
 {
 	Command_Banner			= 99,
-	Command_Log				= 0,
-	Command_Quit			= 255
+	Command_Log				= 0
 };
 
 class Cmd

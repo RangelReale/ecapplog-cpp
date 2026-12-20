@@ -65,6 +65,7 @@ TEST_CASE("close does not wait out the reconnect delay", "[Client]") {
 	REQUIRE( finishesWithin(std::chrono::seconds(30), [elapsed]() {
 		Client client("TEST", UNREACHABLE_ADDRESS, UNREACHABLE_PORT);
 		client.open();
+		client.logNow("INFORMATION", "CATEGORY", "never delivered");
 		std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
 		auto start = std::chrono::steady_clock::now();
@@ -124,4 +125,60 @@ TEST_CASE("entries are sent, also after reopening", "[Client]") {
 	REQUIRE( first != std::string::npos );
 	REQUIRE( second != std::string::npos );
 	REQUIRE( received->find("99:ECAPPLOG TEST\n0:{", first) < second );
+}
+
+TEST_CASE("close sends the queued entries first", "[Client]") {
+	const int COUNT = 20000;
+	auto received = std::make_shared<int>(0);
+
+	REQUIRE( finishesWithin(std::chrono::seconds(30), [received, COUNT]() {
+		sockpp::initialize();
+		auto server = std::make_shared<sockpp::tcp_acceptor>(sockpp::inet_address("127.0.0.1", 0));
+		if (!*server)
+			throw std::runtime_error("cannot listen: " + server->last_error_str());
+
+		auto reader = std::async(std::launch::async, [server]() {
+			int entries = 0;
+			sockpp::tcp_socket sock = server->accept();
+			uint8_t cmd = 0;
+			std::string payload;
+			while (readFrame(sock, cmd, payload))
+			{
+				if (cmd == 0)
+					entries++;
+			}
+			return entries;
+		});
+
+		// Closed at once, like a program that logs and exits: the worker may not even have
+		// tried to connect yet.
+		Client client("TEST", "127.0.0.1", server->address().port());
+		client.open();
+		for (int i = 0; i < COUNT; i++)
+			client.logNow("INFORMATION", "CATEGORY", std::to_string(i));
+		client.close();
+
+		*received = reader.get();
+	}) );
+
+	REQUIRE( *received == COUNT );
+}
+
+TEST_CASE("close gives up on a server that stopped reading", "[Client]") {
+	// The limit is 5 seconds; without one, close() never returns.
+	REQUIRE( finishesWithin(std::chrono::seconds(20), []() {
+		sockpp::initialize();
+		// The system completes the connection, and nobody ever reads from it.
+		sockpp::tcp_acceptor server(sockpp::inet_address("127.0.0.1", 0));
+		if (!server)
+			throw std::runtime_error("cannot listen: " + server.last_error_str());
+
+		Client client("TEST", "127.0.0.1", server.address().port());
+		client.open();
+		// More than the socket buffers of either side can take.
+		const std::string message(1024 * 1024, 'x');
+		for (int i = 0; i < 64; i++)
+			client.logNow("INFORMATION", "CATEGORY", message);
+		client.close();
+	}) );
 }

@@ -17,15 +17,20 @@
 #include <sstream>
 #include <ctime>
 
+#if !defined(_WIN32)
+#include <poll.h>
+#endif
+
 namespace ecapplogcpp
 {
 
-class CmdQuit : public Cmd
+namespace
 {
-public:
-	std::string marshalJSON() { return ""; }
-	Command getCommand() { return Command::Command_Quit; }
-};
+
+// How long close() lets the worker go on sending what is still queued.
+const std::chrono::seconds CLOSE_TIMEOUT(5);
+
+}
 
 class ConnectionError : public std::runtime_error {
 	using std::runtime_error::runtime_error;
@@ -60,7 +65,7 @@ public:
 		if (_isOpen)
 		{
 			setRunning(false);
-			_queue.reenqueue(std::make_shared<CmdQuit>()); // add at top
+			_queue.close(); // the worker ends when it has sent the rest
 			_thread.join();
 			_isOpen = false;
 		}
@@ -79,6 +84,7 @@ private:
 		{
 			std::lock_guard<std::mutex> lock(_runningMutex);
 			_isRunning = isRunning;
+			_closeDeadline = std::chrono::steady_clock::now() + CLOSE_TIMEOUT;
 		}
 		_runningChanged.notify_all();
 	}
@@ -87,6 +93,12 @@ private:
 	{
 		std::lock_guard<std::mutex> lock(_runningMutex);
 		return _isRunning;
+	}
+
+	bool closeTimedOut()
+	{
+		std::lock_guard<std::mutex> lock(_runningMutex);
+		return !_isRunning && std::chrono::steady_clock::now() >= _closeDeadline;
 	}
 
 	// Waits before the next connection attempt, or until close() is called. The flag is checked
@@ -100,9 +112,14 @@ private:
 	void handleConnection()
 	{
 		bool cont = true;
-		while (cont && isRunning())
+		bool attempted = false;
+		// A program that logs and exits can call close() before the first attempt, so its
+		// entries still get that one. Once an attempt has failed, close() does not wait for
+		// another.
+		while (cont && (isRunning() || (!attempted && !_queue.empty())))
 		{
 			cont = true;
+			attempted = true;
 			try
 			{
 				cont = handleConnectionLoop();
@@ -129,28 +146,26 @@ private:
 			throw ConnectionError(err.str());
 		}
 		conn.read_timeout(std::chrono::seconds(5));
+		// A blocking write to a server that stopped reading would not notice close().
+		if (!conn.set_non_blocking())
+			throw ConnectionError("Error setting the socket to non-blocking: " + conn.last_error_str());
 		handleBanner(conn);
 
-		while (true)
+		std::shared_ptr<Cmd> cmd;
+		while (_queue.dequeue(cmd))
 		{
-			auto cmd = _queue.dequeue();
-			if (cmd)
+			if (closeTimedOut())
+				return false;
+			try {
+				handleCmd(conn, cmd);
+			}
+			catch (ConnectionError &)
 			{
-				try {
-					auto quit = std::dynamic_pointer_cast<CmdQuit>(cmd);
-					if (quit) {
-						return false;
-					}
-					handleCmd(conn, cmd);
-				}
-				catch (ConnectionError &)
-				{
-					_queue.reenqueue(cmd);
-					throw;
-				}
+				_queue.reenqueue(cmd);
+				throw;
 			}
 		}
-		return true;
+		return false;
 	}
 
 	void handleBanner(sockpp::tcp_connector& conn)
@@ -182,9 +197,18 @@ private:
 
 	void connWrite(sockpp::tcp_connector& conn, const void* buf, size_t n)
 	{
-		if (conn.write(buf, n) != n)
+		const char* data = static_cast<const char*>(buf);
+		while (n > 0)
 		{
-			if (conn.last_error() == EPIPE) {
+			ssize_t written = conn.write(data, n);
+			if (written > 0) {
+				data += written;
+				n -= static_cast<size_t>(written);
+			}
+			else if (wouldBlock(conn.last_error())) {
+				waitWritable(conn);
+			}
+			else if (conn.last_error() == EPIPE) {
 				throw ConnectionError("It appears that the socket was closed.");
 			}
 			else {
@@ -197,10 +221,41 @@ private:
 		}
 	}
 
+	static bool wouldBlock(int error)
+	{
+#if defined(_WIN32)
+		return error == WSAEWOULDBLOCK;
+#else
+		return error == EAGAIN || error == EWOULDBLOCK;
+#endif
+	}
+
+	// Waits for room to write. Wakes up now and then to check whether close() ran out of time.
+	// A broken connection also ends the wait, and the next write reports it.
+	void waitWritable(sockpp::tcp_connector& conn)
+	{
+		if (closeTimedOut())
+			throw ConnectionError("Timed out sending the queued entries.");
+
+		const int intervalMs = 100;
+#if defined(_WIN32)
+		WSAPOLLFD fd = {};
+		fd.fd = conn.handle();
+		fd.events = POLLOUT;
+		::WSAPoll(&fd, 1, intervalMs);
+#else
+		pollfd fd = {};
+		fd.fd = conn.handle();
+		fd.events = POLLOUT;
+		::poll(&fd, 1, intervalMs);
+#endif
+	}
+
 	std::string _appName, _address;
 	uint16_t _port;
 	bool _isOpen; // only used by the caller's thread
 	bool _isRunning; // guarded by _runningMutex
+	std::chrono::steady_clock::time_point _closeDeadline; // guarded by _runningMutex, set by close()
 	std::mutex _runningMutex;
 	std::condition_variable _runningChanged;
 	SafeQueue<std::shared_ptr<Cmd> > _queue;

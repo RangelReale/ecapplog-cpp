@@ -18,6 +18,8 @@ public:
 	~Client();
 
 	void open();
+	// Sends the entries that are still queued, for at most 5 seconds, and disconnects. They
+	// are lost if there is no connection. The destructor does the same.
 	void close();
 
 	// time format (UTC): YYYY-MM-DDTHH:NN:SS.LLL
