@@ -5,6 +5,7 @@
 #include "ecapplogcpp/Client.h"
 #include "SafeQueue.h"
 #include "Cmd.h"
+#include "platform/Socket.h"
 
 #include "sockpp/inet_address.h"
 #include "sockpp/stream_socket.h"
@@ -18,10 +19,6 @@
 #include <sstream>
 #include <ctime>
 
-#if !defined(_WIN32)
-#include <poll.h>
-#endif
-
 namespace ecapplogcpp
 {
 
@@ -30,6 +27,9 @@ namespace
 
 // How long close() lets the worker go on sending what is still queued.
 const std::chrono::seconds CLOSE_TIMEOUT(5);
+
+// How long a wait on the socket lasts before the worker checks for close() again.
+const int SOCKET_WAIT_MS = 100;
 
 }
 
@@ -174,7 +174,7 @@ private:
 			error = lastSocketError();
 			if (isConnecting(error))
 			{
-				while (!waitWritable(conn))
+				while (!waitWritable(conn, SOCKET_WAIT_MS))
 				{
 					// With entries to send, it is worth waiting until the time limit of close().
 					if (closeTimedOut() || (!isRunning() && _queue.empty()))
@@ -234,7 +234,7 @@ private:
 			else if (wouldBlock(conn.last_error())) {
 				if (closeTimedOut())
 					throw ConnectionError("Timed out sending the queued entries.");
-				waitWritable(conn);
+				waitWritable(conn, SOCKET_WAIT_MS);
 			}
 			else if (conn.last_error() == EPIPE) {
 				throw ConnectionError("It appears that the socket was closed.");
@@ -247,58 +247,6 @@ private:
 				throw ConnectionError(err.str());
 			}
 		}
-	}
-
-	static int lastSocketError()
-	{
-#if defined(_WIN32)
-		return ::WSAGetLastError();
-#else
-		return errno;
-#endif
-	}
-
-	static bool isConnecting(int error)
-	{
-#if defined(_WIN32)
-		return error == WSAEWOULDBLOCK;
-#else
-		return error == EINPROGRESS;
-#endif
-	}
-
-	static bool wouldBlock(int error)
-	{
-#if defined(_WIN32)
-		return error == WSAEWOULDBLOCK;
-#else
-		return error == EAGAIN || error == EWOULDBLOCK;
-#endif
-	}
-
-	// Waits until the socket is connected or has room to write, but only for a moment, so that
-	// the caller can check for close(). Returns false if neither happened. An error also ends the
-	// wait, and the caller finds it on the socket.
-	static bool waitWritable(const sockpp::stream_socket& conn)
-	{
-		const int intervalMs = 100;
-#if defined(_WIN32)
-		// Not WSAPoll: before Windows 10 2004 it does not report a connection that failed.
-		fd_set writable, failed;
-		FD_ZERO(&writable);
-		FD_ZERO(&failed);
-		FD_SET(conn.handle(), &writable);
-		FD_SET(conn.handle(), &failed);
-		timeval timeout = {};
-		timeout.tv_usec = intervalMs * 1000;
-		return ::select(0, nullptr, &writable, &failed, &timeout) > 0;
-#else
-		// Not select: it cannot take a descriptor above FD_SETSIZE.
-		pollfd fd = {};
-		fd.fd = conn.handle();
-		fd.events = POLLOUT;
-		return ::poll(&fd, 1, intervalMs) > 0;
-#endif
 	}
 
 	std::string _appName, _address;
