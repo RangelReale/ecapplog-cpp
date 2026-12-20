@@ -40,13 +40,23 @@ add_subdirectory(src)
 # --- External content ---
 
 include(FetchContent)
+
+# Give extracted files the time of extraction, so that a changed URL rebuilds. This
+# is the policy and not DOWNLOAD_EXTRACT_TIMESTAMP, which CMake before 3.24 would
+# take for one more URL.
+if(POLICY CMP0135)
+	cmake_policy(SET CMP0135 NEW)
+endif()
+
+# sockpp stays on 0.7.1: from 0.8.0 socket_initializer cannot be constructed, which
+# Client.cpp does.
 FetchContent_Declare(
 	sockpp
 	URL https://github.com/fpagliughi/sockpp/archive/refs/tags/v0.7.1.zip
 )
 FetchContent_Declare(
 	json
-	URL https://github.com/nlohmann/json/releases/download/v3.10.5/json.tar.xz
+	URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
 )
 FetchContent_Declare(
 	Catch2
