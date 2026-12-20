@@ -183,7 +183,7 @@ endif()
 
 if(ECAPPLOGCPP_INSTALL)
 	install(DIRECTORY include/ecapplogcpp
-		DESTINATION include/ecapplogcpp
+		DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 		FILES_MATCHING PATTERN "*.h*")
 endif()
 
