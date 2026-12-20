@@ -1,0 +1,41 @@
+# This repository's own workflow (`custom: [release]` in .github/personal-rules.yml): the template
+# packages an application with cpack, and people use this library from its source at the tag.
+name: Release
+
+# Pushing a tag vX.Y.Z (or vX.Y.Z-rc.N, a prerelease) checks it, tests every platform and publishes
+# the GitHub release with the version's section of CHANGELOG.md as its notes. To redo a failed run,
+# re-run its failed jobs.
+run-name: Release ${{ github.ref_name }}
+
+on:
+  push:
+    tags: ['v[0-9]*.[0-9]*.[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    uses: RangelReale/personal-ai-rules/.github/workflows/release-check.yml@v0.16.0
+    with:
+      version-files: CMakeLists.txt
+
+  # Every platform must pass CI before the release is published.
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [check, ci]
+    permissions:
+      contents: write
+    uses: RangelReale/personal-ai-rules/.github/workflows/release-publish.yml@v0.16.0
+    with:
+      tag: ${{ needs.check.outputs.tag }}
+      version: ${{ needs.check.outputs.version }}
+      prerelease: ${{ needs.check.outputs.prerelease }}
+      assets: false
