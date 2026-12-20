@@ -1,0 +1,28 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{bat,cmd,ps1}]
+end_of_line = crlf
+
+[{Makefile,*.mk,go.mod,*.go}]
+indent_style = tab
+
+# The existing C++ and CMake files indent with tabs.
+[{*.cpp,*.h,CMakeLists.txt}]
+indent_style = tab
+
+# A copy of a library that has its own style.
+[src/external/**]
+indent_style = unset
+trim_trailing_whitespace = unset
+insert_final_newline = unset
