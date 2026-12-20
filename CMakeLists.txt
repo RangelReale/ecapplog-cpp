@@ -73,7 +73,21 @@ include(GNUInstallDirs)
 if(WIN32)
 	set(LIBS_SYSTEM ws2_32)
 elseif(UNIX)
-	set(LIBS_SYSTEM c stdc++)
+	# The C and C++ standard libraries are left to the compiler driver, which knows
+	# the platform's own (macOS has no libstdc++). std::thread is different: before
+	# glibc 2.34 it needs libpthread named at the final link, so this has to reach
+	# whoever links the static library.
+	find_package(Threads REQUIRED)
+	set(LIBS_SYSTEM Threads::Threads)
+
+	# sockpp 0.7.1 puts the same two libraries on its own target, and they would
+	# reach our consumers through it.
+	get_target_property(SOCKPP_LINK_LIBS sockpp-static INTERFACE_LINK_LIBRARIES)
+	if(SOCKPP_LINK_LIBS)
+		list(REMOVE_ITEM SOCKPP_LINK_LIBS c stdc++)
+		set_target_properties(sockpp-static PROPERTIES
+			INTERFACE_LINK_LIBRARIES "${SOCKPP_LINK_LIBS}")
+	endif()
 endif()
 
 ## --- create the shared library ---
