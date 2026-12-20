@@ -32,7 +32,7 @@ class ConnectionError : public std::runtime_error {
 class Client::Impl
 {
 public:
-	Client::Impl(const std::string& appName, const std::string& address, uint16_t port) :
+	Impl(const std::string& appName, const std::string& address, uint16_t port) :
 		_appName(appName), _address(address), _port(port), _isOpen(false), _isRunning(false), _queue()
 	{
 
