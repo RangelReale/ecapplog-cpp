@@ -118,7 +118,9 @@ private:
 
 	bool handleConnectionLoop()
 	{
-		sockpp::tcp_connector conn({ _address, _port });
+		// Not given the address here: that constructor already connects, and the connect()
+		// below would then drop that connection and open a second one.
+		sockpp::tcp_connector conn;
 		if (!conn.connect({ _address, _port })) {
 			std::stringstream err;
 			err << "Error connecting to server at "

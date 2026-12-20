@@ -102,15 +102,13 @@ TEST_CASE("entries are sent, also after reopening", "[Client]") {
 			client.open();
 			client.logNow("INFORMATION", "CATEGORY", message);
 
-			// A connection can end without sending anything, so take the first one that talks.
-			sockpp::tcp_socket sock;
+			// The first connection has to be the one that talks: the client must not open
+			// another one and drop it.
+			sockpp::tcp_socket sock = server.accept();
 			uint8_t cmd = 0;
 			std::string payload;
-			do
-			{
-				sock = server.accept();
-			} while (!readFrame(sock, cmd, payload));
-			*received += std::to_string(cmd) + ":" + payload + "\n";
+			if (readFrame(sock, cmd, payload))
+				*received += std::to_string(cmd) + ":" + payload + "\n";
 
 			if (readFrame(sock, cmd, payload))
 				*received += std::to_string(cmd) + ":" + payload + "\n";
