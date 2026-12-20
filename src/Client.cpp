@@ -37,7 +37,9 @@ public:
 	Impl(const std::string& appName, const std::string& address, uint16_t port) :
 		_appName(appName), _address(address), _port(port), _isOpen(false), _isRunning(false), _queue()
 	{
-
+		// Lasts until the program ends. Started here and not by the worker, so that it is
+		// destroyed after a client with static storage, which can still be connected.
+		sockpp::initialize();
 	}
 
 	void open()
@@ -97,7 +99,6 @@ private:
 
 	void handleConnection()
 	{
-		sockpp::socket_initializer sockInit;
 		bool cont = true;
 		while (cont && isRunning())
 		{

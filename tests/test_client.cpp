@@ -91,7 +91,7 @@ TEST_CASE("entries are sent, also after reopening", "[Client]") {
 	auto received = std::make_shared<std::string>();
 
 	REQUIRE( finishesWithin(std::chrono::seconds(30), [received]() {
-		sockpp::socket_initializer sockInit;
+		sockpp::initialize();
 		sockpp::tcp_acceptor server(sockpp::inet_address("127.0.0.1", 0));
 		if (!server)
 			throw std::runtime_error("cannot listen: " + server.last_error_str());

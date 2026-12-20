@@ -48,11 +48,9 @@ if(POLICY CMP0135)
 	cmake_policy(SET CMP0135 NEW)
 endif()
 
-# sockpp stays on 0.7.1: from 0.8.0 socket_initializer cannot be constructed, which
-# Client.cpp does.
 FetchContent_Declare(
 	sockpp
-	URL https://github.com/fpagliughi/sockpp/archive/refs/tags/v0.7.1.zip
+	URL https://github.com/fpagliughi/sockpp/archive/refs/tags/v0.8.3.zip
 )
 FetchContent_Declare(
 	json
@@ -104,15 +102,6 @@ elseif(UNIX)
 	# whoever links the static library.
 	find_package(Threads REQUIRED)
 	set(LIBS_SYSTEM Threads::Threads)
-
-	# sockpp 0.7.1 puts the same two libraries on its own target, and they would
-	# reach our consumers through it.
-	get_target_property(SOCKPP_LINK_LIBS sockpp-static INTERFACE_LINK_LIBRARIES)
-	if(SOCKPP_LINK_LIBS)
-		list(REMOVE_ITEM SOCKPP_LINK_LIBS c stdc++)
-		set_target_properties(sockpp-static PROPERTIES
-			INTERFACE_LINK_LIBRARIES "${SOCKPP_LINK_LIBS}")
-	endif()
 endif()
 
 ## --- create the shared library ---
