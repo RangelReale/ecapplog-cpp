@@ -21,6 +21,14 @@ option(ECAPPLOGCPP_BUILD_SHARED "Build shared library" OFF)
 option(ECAPPLOGCPP_BUILD_SAMPLES "Build samples" OFF)
 option(ECAPPLOGCPP_BUILD_TESTS "Build tests" OFF)
 
+# PROJECT_IS_TOP_LEVEL only exists from CMake 3.21.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	set(ECAPPLOGCPP_TOP_LEVEL ON)
+else()
+	set(ECAPPLOGCPP_TOP_LEVEL OFF)
+endif()
+option(ECAPPLOGCPP_INSTALL "Generate the install rules" ${ECAPPLOGCPP_TOP_LEVEL})
+
 # --- Common Library Sources, etc ---
 
 if(ECAPPLOGCPP_BUILD_TESTS)
@@ -32,13 +40,21 @@ add_subdirectory(src)
 # --- External content ---
 
 include(FetchContent)
+
+# Give extracted files the time of extraction, so that a changed URL rebuilds. This
+# is the policy and not DOWNLOAD_EXTRACT_TIMESTAMP, which CMake before 3.24 would
+# take for one more URL.
+if(POLICY CMP0135)
+	cmake_policy(SET CMP0135 NEW)
+endif()
+
 FetchContent_Declare(
 	sockpp
-	URL https://github.com/fpagliughi/sockpp/archive/refs/tags/v0.7.1.zip
+	URL https://github.com/fpagliughi/sockpp/archive/refs/tags/v0.8.3.zip
 )
 FetchContent_Declare(
 	json
-	URL https://github.com/nlohmann/json/releases/download/v3.10.5/json.tar.xz
+	URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
 )
 FetchContent_Declare(
 	Catch2
@@ -48,7 +64,14 @@ FetchContent_Declare(
 set(SOCKPP_BUILD_STATIC ON CACHE INTERNAL "Build static")
 set(SOCKPP_BUILD_SHARED OFF CACHE INTERNAL "Don't build shared")
 set(CATCH_BUILD_STATIC_LIBRARY ON CACHE INTERNAL "Build catch2 static")
-FetchContent_MakeAvailable(sockpp)
+# sockpp has no option to turn its install rules off, but those of an
+# EXCLUDE_FROM_ALL directory are left out of the parent's install. They are kept
+# along with ours, because our static library needs sockpp's to link.
+if(ECAPPLOGCPP_INSTALL)
+	add_subdirectory(cmake/sockpp)
+else()
+	add_subdirectory(cmake/sockpp EXCLUDE_FROM_ALL)
+endif()
 FetchContent_MakeAvailable(json)
 if (ECAPPLOGCPP_BUILD_TESTS AND CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME AND BUILD_TESTING)
 	FetchContent_MakeAvailable(Catch2)
@@ -73,7 +96,12 @@ include(GNUInstallDirs)
 if(WIN32)
 	set(LIBS_SYSTEM ws2_32)
 elseif(UNIX)
-	set(LIBS_SYSTEM c stdc++)
+	# The C and C++ standard libraries are left to the compiler driver, which knows
+	# the platform's own (macOS has no libstdc++). std::thread is different: before
+	# glibc 2.34 it needs libpthread named at the final link, so this has to reach
+	# whoever links the static library.
+	find_package(Threads REQUIRED)
+	set(LIBS_SYSTEM Threads::Threads)
 endif()
 
 ## --- create the shared library ---
@@ -105,10 +133,12 @@ if(ECAPPLOGCPP_BUILD_SHARED)
 		VERSION ${PROJECT_VERSION}
 		SOVERSION ${PROJECT_VERSION_MAJOR})
 
-	install(TARGETS ${ECAPPLOGCPP}
-		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-		RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+	if(ECAPPLOGCPP_INSTALL)
+		install(TARGETS ${ECAPPLOGCPP}
+			ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+			LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+			RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+	endif()
 
 endif()
 
@@ -137,9 +167,11 @@ if(ECAPPLOGCPP_BUILD_STATIC)
 		cxx_std_17
 	 )
 
-	install(TARGETS ${ECAPPLOGCPP_STATIC}
-		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+	if(ECAPPLOGCPP_INSTALL)
+		install(TARGETS ${ECAPPLOGCPP_STATIC}
+			ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+			LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+	endif()
 
 	# Let the archive use the same name as the shared library
 	if(UNIX)
@@ -149,9 +181,11 @@ endif()
 
 # --- Install the library ---
 
-install(DIRECTORY include/ecapplogcpp
-	DESTINATION include/ecapplogcpp
-	FILES_MATCHING PATTERN "*.h*")
+if(ECAPPLOGCPP_INSTALL)
+	install(DIRECTORY include/ecapplogcpp
+		DESTINATION include/ecapplogcpp
+		FILES_MATCHING PATTERN "*.h*")
+endif()
 
 # --- Default library for examples and unit tests ---
 
